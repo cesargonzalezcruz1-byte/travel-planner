@@ -357,6 +357,30 @@ QUESTION: ${question}`;
   throw new Error(String(lastErr?.message || lastErr).slice(0, 300));
 }
 
+// ------------------------------------------------------------------ Spanish copies of the family notes (stays, cars, flights, activities)
+// Notes are written in English; an editor's phone translates any note without an up-to-date Spanish copy (noteEs, with noteEsOf =
+// the English it came from), so the family's Spanish phones show it. Only the note text is sent - no names, numbers or prices.
+export async function translateNotesAI(texts) {
+  if (DEMO) { await new Promise((r) => setTimeout(r, 300)); return texts.map((t) => "ES: " + t); }
+  const schema = { type: "object", properties: { es: { type: "array", items: { type: "string" } } }, required: ["es"] };
+  const prompt = `Translate each travel note below from English into natural Mexican Spanish for a family reading their trip itinerary.
+Keep place names, hotel names, brand names, times, numbers and codes exactly as they are. Keep line breaks. Return the translations in the same order, one per note.
+${texts.map((t, k) => `NOTE ${k + 1}:\n${t}`).join("\n\n")}`;
+  let lastErr;
+  for (let i = 0; i < AI_MODELS.length; i++) {
+    try { const m = await getModel(i, schema); const res = await m.generateContent([{ text: prompt }]); const es = JSON.parse(res.response.text()).es || [];
+      if (es.length !== texts.length) throw new Error("translation count mismatch"); return es; }
+    catch (e) { lastErr = e; console.warn("notes AI", AI_MODELS[i], e);
+      if (!/not.?found|404|unsupported|model|429|exhausted|quota|50\d|unavailable|overloaded|deadline|timeout|fetch|mismatch/i.test(String(e.message || e) + (e.code || ""))) break; }
+  }
+  throw new Error(String(lastErr?.message || lastErr).slice(0, 300));
+}
+// saves just the Spanish copy (merged, so nothing else on the booking changes)
+export async function saveNoteEs(kind, id, noteEs, noteEsOf) {
+  if (DEMO) { const t = mem(); const x = (kind === "item" ? t.items : t.entries).find((y) => y.id === id); if (x) Object.assign(x, { noteEs, noteEsOf }); demoLoad(store.tripId); emit(); return; }
+  await fb.fsM.setDoc(fb.fsM.doc(col(kind === "item" ? "items" : "entries"), id), { noteEs, noteEsOf }, { merge: true });
+}
+
 // ------------------------------------------------------------------ phone notifications (check-in open), via Firebase Cloud Messaging
 // This device registers a push token in push/{hash} with the travellers it wants alerts for; the server function sends them.
 export const pushSupported = () => "Notification" in window && "serviceWorker" in navigator && "PushManager" in window;

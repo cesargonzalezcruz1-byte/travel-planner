@@ -1476,3 +1476,9 @@ html.who-hide body.has-tabs #app:has(.whokey){padding-bottom:calc(84px + 20px + 
 .ov-act:has(span.eat:not([hidden])):not(:has(span[data-ovd]:not(.eat):not([hidden]))){background:linear-gradient(to top,var(--eat-t),color-mix(in srgb,var(--eat-t) 30%,var(--card)))}
 .ov-act:has(span.eat:not([hidden])):not(:has(span[data-ovd]:not(.eat):not([hidden]))) span.eat{background:transparent}
 .ov-act:not(.alleat):has(span[data-ovd]:not(.eat):not([hidden])):not(:has(span.eat:not([hidden]))){background:linear-gradient(to top,var(--act-t),color-mix(in srgb,var(--act-t) 30%,var(--card)))}
+/* v2.86: language switch (Español / English), on the sign-in page, in More and in Trip Setup */
+.langseg{display:flex;gap:6px;padding:4px;border-radius:14px;background:var(--line);width:100%;max-width:320px;margin:0 auto;box-sizing:border-box}
+.langseg button{flex:1;border:0;border-radius:10px;padding:10px 8px;font:inherit;font-weight:700;font-size:15px;background:transparent;color:var(--ink);cursor:pointer}
+.langseg button.on{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.login .langseg{margin:4px auto 10px} .sheet .fld .langseg{margin:0;max-width:none}
+.langsheet{display:grid;gap:12px}

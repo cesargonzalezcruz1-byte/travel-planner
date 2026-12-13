@@ -1,4 +1,5 @@
 import * as data from "./data.js";
+import { LANG, setLang, startI18n, T } from "./i18n.js";
 import { drawDayMap, drawTripMap, mapsReady, searchPlaces, findPlace, geocodeText, computeRoute, distanceKm, addressSuggest, addressDone, nearbyEssentials, nearestConsulate } from "./map.js";
 import { buildAlbum, areaOf } from "./album.js";
 import { AIRPORT_TZ, TZ_COUNTRY, checkinUrl, checkinInfo, timeIn, isInternational } from "./checkin-core.js";
@@ -18,12 +19,15 @@ const D = (s) => new Date(s + "T00:00:00");
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const addDays = (s, n) => { const d = D(s); d.setDate(d.getDate() + n); return iso(d); };
 const dayDiff = (a, b) => Math.round((D(b) - D(a)) / 86400000);
-const WD = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const ES_ON = LANG === "es";   // Spanish day and month names on this phone
+const WD = ES_ON ? ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"] : ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MON = ES_ON ? ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"] : ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const LOC = ES_ON ? "es-MX" : "en-AU";
 const fmtDate = (s) => { const d = D(s); return `${d.getDate()}-${MON[d.getMonth()]}-${String(d.getFullYear()).slice(2)}`; };
 const longDate = (s) => { const d = D(s); return `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}`; };
 const maps = (q) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
 const isEditor = () => store.role === "editor";
+const noteOf = (x) => (ES_ON && x.noteEs && x.noteEsOf === x.note ? x.noteEs : x.note);   // the family note, in Spanish on a Spanish phone when there's a copy
 const PEOPLE = () => (store.trip?.travellers || []).map((t) => t.code);
 const ALL_CODES = () => (store.trip?.travellers || []).concat(store.trip?.extended || []).map((t) => t.code).filter(Boolean);
 const NAME = (code) => (store.trip?.travellers || []).concat(store.trip?.extended || []).find((t) => t.code === code)?.name || code;
@@ -311,6 +315,7 @@ function renderLogin(err = "") {
   <div class="login">
     <img class="logo-lg" src="icons/logo.svg" alt="Travel Planner logo"><h1 class="title-red">Travel Planner</h1>
     <p class="muted">Family itinerary</p>
+    ${LANG_SEG()}
     <form id="famForm" class="card">
       <label>Family Password</label>
       <input id="famPw" type="password" autocomplete="current-password" required placeholder="Enter the family password">
@@ -370,7 +375,7 @@ function renderHome() {
       <span class="role ${store.role}">${store.role === "editor" ? "Editor" : "Family"}${data.DEMO ? " · demo" : ""}</span></div>
     <div class="menu">${isEditor() ? `<button class="btn small primary" data-act="newtrip">+ New Trip</button>` : ""}
       <details class="more"><summary class="btn small">⋯</summary><div class="pop">
-        ${isEditor() ? `${mi("people", I.users, "Traveller Profiles")}${mi("import", I.upload, "Restore a Trip from Backup…")}<hr>` : ""}${mi("signout", I.logout, "Sign Out")}</div></details></div></header>
+        ${isEditor() ? `${mi("people", I.users, "Traveller Profiles")}${mi("import", I.upload, "Restore a Trip from Backup…")}<hr>` : ""}${mi("lang", I.globe, "Idioma · Language")}${mi("signout", I.logout, "Sign Out")}</div></details></div></header>
   <div class="home">
     ${!store.tripsLoaded ? `<p class="muted">Loading trips…</p>` : !trips.length ? `<div class="empty card"><h2>No Trips Yet</h2>
        ${isEditor() ? `<p>Create your first trip: name, dates and who's travelling.</p><button class="btn primary" data-act="newtrip">+ New Trip</button>` : `<p>Nothing has been planned yet.</p>`}</div>` : ""}
@@ -455,7 +460,7 @@ async function askTrip(tid = ui.tripId) {
   const ask = async (q) => {
     q = q.trim(); if (!q) return; inp.value = "";
     const turn = { q, a: null }; log.push(turn); draw();
-    try { const r = await data.askTripAI(q, tripContext(), log.filter((x) => x !== turn && x.a && !x.err).slice(-4)); turn.a = r.answer || "…"; turn.days = r.days || []; }
+    try { const r = await data.askTripAI(q, tripContext() + (ES_ON ? "\nLANGUAGE: the person asking reads Spanish only - answer in Mexican Spanish (keep place and hotel names as they are)." : ""), log.filter((x) => x !== turn && x.a && !x.err).slice(-4)); turn.a = r.answer || "…"; turn.days = r.days || []; }
     catch (e) { turn.a = "Couldn't get an answer: " + (e.message || e); turn.err = true; }
     if (m.isConnected) draw();
   };
@@ -789,6 +794,7 @@ function tripForm(t) {
       <button type="button" class="btn tiny danger" data-rm title="Remove from this trip" aria-label="Remove ${esc(v.name)} from this trip">✕</button></div>`; };
   const savedPick = (kind) => `<select class="savedpick" data-pick="${kind}" aria-label="Add someone who has a profile"><option value="">${kind === "t" ? "+ Add Traveller" : "+ Add Person"}</option>${[...store.people].sort((a, b) => (a.name || "").localeCompare(b.name || "")).map((x) => `<option value="${esc(x.id)}">${esc(x.name || x.code)} (${esc(x.code)})</option>`).join("")}</select>`;
   modal(`<h3>${isNew ? "New Trip" : "Trip Setup"}</h3>
+    ${isNew ? "" : `<div class="fld"><span class="flab">Language on This Phone</span>${LANG_SEG()}<small class="muted">For the family: Spanish on their phones. Each phone keeps its own choice.</small></div>`}
     <label>Trip Name<input name="title" value="${esc(t.title)}" placeholder="e.g. Japan" required></label>
     <p class="muted small" style="margin-top:-6px">Just the name - the year is added from the dates and shown in brackets under it.</p>
     <div class="row"><label>Start<input type="date" name="start" value="${t.start || ""}" required></label><label>End<input type="date" name="end" value="${t.end || ""}" required></label></div>
@@ -931,7 +937,7 @@ const I = {
   drop: SV('<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5S5 13 5 15a7 7 0 0 0 7 7z"/>'),
   scan: SV('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 12h8"/>'),
 };
-const APP_VERSION = "v2.85";   // shown in the ⋯ menu - matches the service worker cache name
+const APP_VERSION = "v2.86";   // shown in the ⋯ menu - matches the service worker cache name
 const mi = (act, icon, label) => `<button data-act="${act}"><i class="ic16">${icon}</i><span>${label}</span></button>`;   // menu item
 const ICON = {
   map: SV('<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/>'),
@@ -1028,7 +1034,7 @@ function header(opts = {}) {
         ${mi("bulk", I.clip, "Attach Documents…")}${mi("offline", I.download || I.archive, "Offline Documents…")}${mi("archive", I.archive, "Archive Documents (Zip)…")}<hr>` : ""}
         ${mi("todo", I.check, "To-dos")}${mi("pack", I.bag, "Packing Lists")}${mi("ask", I.chat, "Ask the Trip")}${mi("tripmap", ICON.map, "Trip Map")}${mi("recap", I.stats, "Trip Recap")}${mi("reel", I.camera, "Travel Reel (Slideshow)")}${mi("country", I.globe, "Country Info")}${mi("sos", I.warn, "Emergency &amp; Nearby")}${mi("album", I.book, "Export Album (Word)")}
         ${isEditor() ? `<hr>${mi("export", I.download, "Download Backup")}${mi("import", I.upload, "Restore from Backup…")}` : ""}<hr>
-        ${mi("signout", I.logout, "Sign Out")}</div></details>`}
+        ${mi("lang", I.globe, "Idioma · Language")}${mi("signout", I.logout, "Sign Out")}</div></details>`}
     </div>
   </header>
   ${store.error ? `<div class="banner err">${esc(store.error)}</div>` : ""}`;
@@ -1195,7 +1201,7 @@ function renderMore() {
     <section><h3>On the Trip</h3><div class="mgrid">${tile("ask", I.chat, "Ask the Trip")}${tile("tripmap", ICON.map, "Trip Map")}${tile("sos", I.warn, "Emergency", "", "sos")}${ed ? tile("offline", I.download || I.archive, "Offline Docs") : ""}</div></section>
     <section><h3>Memories</h3><div class="mgrid">${tile("reel", I.camera, "Trip Reel")}${tile("recap", I.stats, "Recap")}${tile("album", I.book, "Photo Album")}${ed ? tile("archive", I.archive, "Archive Docs") : ""}</div></section>
     <section class="mlist">${ed ? row("settings", "Trip Setup", "Travellers, dates, families, notifications") + row("people", "Traveller Profiles", "Photos, colours, documents") + row("export", "Download Backup") + row("import", "Restore from Backup…") : ""}
-      ${row("", "All Trips", "", "data-home")}${row("signout", "Sign Out")}</section>
+      ${row("lang", "Idioma · Language", ES_ON ? "Español" : "English")}${row("", "All Trips", "", "data-home")}${row("signout", "Sign Out")}</section>
     <p class="muted small mver">${store.role === "editor" ? "Editor" : "Family"}${data.DEMO ? " · demo" : ""} · Travel Planner ${APP_VERSION}</p></div>`;
   wireHeader();
 }
@@ -1205,12 +1211,12 @@ const JCAL_IC = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" str
 // Journal calendar: the trip's months, weeks starting on Monday; trip days can be tapped, days with posts show how many.
 function jcalHtml(ds, sel, today, count) {
   const inTrip = new Set(ds), months = [...new Set(ds.map((x) => x.slice(0, 7)))];
-  const MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const MN = ES_ON ? ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"] : ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   return `<div class="jcal">${months.map((m) => { const [y, mo] = m.split("-").map(Number), first = `${m}-01`, lead = (D(first).getDay() + 6) % 7, len = new Date(y, mo, 0).getDate();
     const cells = Array.from({ length: lead }, () => `<span></span>`);
     for (let k = 1; k <= len; k++) { const x = `${m}-${String(k).padStart(2, "0")}`, c = inTrip.has(x) ? count(x) : 0;
       cells.push(inTrip.has(x) ? `<button type="button" class="jcd${x === sel ? " on" : ""}${x === today ? " today" : ""}${c ? " has" : ""}" data-jcd="${x}" aria-label="${WD[D(x).getDay()]} ${longDate(x)}${c ? `, ${c} post${c === 1 ? "" : "s"}` : ""}">${k}${c ? `<b>${c}</b>` : ""}</button>` : `<span class="jcd off">${k}</span>`); }
-    return `<div class="jcal-m"><h4>${MN[mo - 1]} ${y}</h4><div class="jcal-g">${["M", "T", "W", "T", "F", "S", "S"].map((w) => `<i>${w}</i>`).join("")}${Array.from({ length: Math.ceil(cells.length / 7) }, (_, w) => cells.slice(w * 7, w * 7 + 7)).filter((w) => w.some((c) => c.includes("data-jcd"))).map((w) => w.join("")).join("")}</div></div>`; }).join("")}</div>`;   // weeks with no trip days are left out
+    return `<div class="jcal-m"><h4>${MN[mo - 1]} ${y}</h4><div class="jcal-g">${(ES_ON ? ["L", "M", "M", "J", "V", "S", "D"] : ["M", "T", "W", "T", "F", "S", "S"]).map((w) => `<i>${w}</i>`).join("")}${Array.from({ length: Math.ceil(cells.length / 7) }, (_, w) => cells.slice(w * 7, w * 7 + 7)).filter((w) => w.some((c) => c.includes("data-jcd"))).map((w) => w.join("")).join("")}</div></div>`; }).join("")}</div>`;   // weeks with no trip days are left out
 }
 function renderJournalTab() {
   const ds = days(), today = iso(new Date()), posts = (store.journal || []).filter((j) => !j.replyTo && j.date);
@@ -1993,7 +1999,7 @@ function stepZones(steps, date, flightOf) {
 
 // ---- online check-in: when it opens (per airline, in the departure airport's time zone), a link, and a calendar reminder
 const checkinFor = (f) => checkinInfo(f, Date.now());
-const localWhen = (d) => d.toLocaleString("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const localWhen = (d) => d.toLocaleString(LOC, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 // Trip Setup: choose whose check-ins notify this phone (applied straight away), and send a test
 function pushSetupHtml(t) {
   if (!data.pushSupported()) return `<p class="muted small">${/iPhone|iPad/.test(navigator.userAgent) ? "On iPhone, add the app to your Home Screen (Share → Add to Home Screen) and open it from there to get notifications." : "This browser can't show notifications - use the installed app or Chrome."}</p>`;
@@ -2056,7 +2062,7 @@ function checkinHtml(f, compact = false) {
 // "Go now": leave time worked out with live traffic (the server refreshes it through the morning of the flight)
 function goHtml(f) {
   const g = f.go; if (!g || g.connection || !g.leave || g.dep !== +checkinFor(f).dep || Date.now() > g.dep) return "";
-  let t = ""; try { t = new Date(g.leave).toLocaleTimeString("en-AU", { timeZone: g.tz || undefined, hour: "numeric", minute: "2-digit" }); } catch (e) { t = new Date(g.leave).toLocaleTimeString(); }
+  let t = ""; try { t = new Date(g.leave).toLocaleTimeString(LOC, { timeZone: g.tz || undefined, hour: "numeric", minute: "2-digit" }); } catch (e) { t = new Date(g.leave).toLocaleTimeString(); }
   const ago = Math.max(0, Math.round((Date.now() - g.checked) / 60000));
   return `<div class="gonow"><i class="ic16">${ICON.car}</i><span><b>Leave by ${esc(t)}</b><small>${g.mins} min drive from ${esc(g.from)} with traffic · updated ${ago < 2 ? "just now" : ago < 60 ? ago + " min ago" : Math.round(ago / 60) + " h ago"}</small></span></div>`;
 }
@@ -2820,7 +2826,7 @@ function actCard(e) {
     <div class="ihead"><span class="ic">${ICON[isEat(e) ? "eat" : "act"]}</span><span class="tag">${isEat(e) && !rec ? "Restaurant · " : ""}${tag}</span>${ratingBadge(e.id)}
       <span class="who idots" role="img" aria-label="${esc((e.who || []).map(NAME).join(", "))}">${ALL_CODES().filter((c) => (e.who || []).includes(c)).map((w) => `<i class="tdot" style="--pc:${pcolor(w)}" title="${esc(NAME(w))}"></i>`).join("")}</span></div>
     <div class="ibody"><b>${fmt(title)}</b>${more.length ? `<br>${fmt(more.join("\n"))}` : ""}<br><span class="acwhen">${esc(when)}</span>${e.place && !String(text).includes(e.place) ? `<br>${esc(e.place)}` : ""}</div>
-    ${e.note ? `<div class="inote">${fmt(e.note)}</div>` : ""}
+    ${e.note ? `<div class="inote">${fmt(noteOf(e))}</div>` : ""}
     ${pvHtml}
     <div class="ilinks">${e.place ? `<a class="maplink" target="_blank" rel="noopener" href="${maps(e.place)}"><i class="ic16">${I.pin}</i>Open in Google Maps</a>` : ""}${files.map(fileLink).join("")}
       ${rec ? voteBtn("e_" + e.id, firstText(text), "idea") : ""}</div>
@@ -2973,7 +2979,7 @@ function itemCard(i, date) {
     <div class="ihead"><span class="ic">${ICON[k]}</span><span class="tag">${role}</span>${i.status === "tbc" ? `<span class="tbctag">TBC</span>` : ""}
       <span class="who idots" role="img" aria-label="${esc(i.who.map(NAME).join(", "))}">${ALL_CODES().filter((c) => i.who.includes(c)).concat(i.who.filter((c) => !ALL_CODES().includes(c))).map((w) => `<i class="tdot" style="--pc:${pcolor(w)}" title="${esc(NAME(w))}"></i>`).join("")}</span></div>
     <div class="ibody">${fmt(body)}</div>
-    ${i.note ? `<div class="inote">${fmt(i.note)}</div>` : ""}
+    ${i.note ? `<div class="inote">${fmt(noteOf(i))}</div>` : ""}
     ${pvHtml}
     ${i.type === "flight" && i.start === date ? checkinHtml(i) : ""}
     <div class="ilinks">${mapLinks}${files.map(fileLink).join("")}${i.type === "stay" && isEditor() ? `<button class="arrbtn${store.priv[i.id]?.arrival ? " has" : ""}" data-arrival="${i.id}"><i class="ic16">${I.house}</i>Arrival${store.priv[i.id]?.arrival ? "" : " +"}</button>` : i.type === "stay" && i.wifi ? `<button class="arrbtn has" data-wifi="${i.id}"><i class="ic16">${I.wifi}</i>Wi-Fi</button>` : ""}</div>
@@ -3329,7 +3335,7 @@ function personForm(pid, opts = {}) {
     : VAULT_FIELDS.map(([g, fs]) => `<div class="vgroup"><p class="rlabel">${g}</p>${fs.map(([k, l, t, ph]) => t === "area"
         ? `<label>${l}<textarea name="v_${k}" rows="2" placeholder="${esc(ph || "")}">${esc(vault[k] || "")}</textarea></label>`
         : `<label>${l}<input name="v_${k}" type="${t || "text"}" value="${esc(vault[k] || "")}" autocomplete="off"></label>`).join("")}</div>`).join("")
-      + `<p class="muted small vtimer">Unlocked until ${new Date(secure.until).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}.</p>`;
+      + `<p class="muted small vtimer">Unlocked until ${new Date(secure.until).toLocaleTimeString(LOC, { hour: "numeric", minute: "2-digit" })}.</p>`;
   modal(`<h3>${per.id ? esc(per.name || per.code) : opts.title || "New Traveller Profile"}</h3>
     <div class="row"><label>Initials<input name="code" maxlength="6" value="${esc(per.code)}" required></label><label>Preferred Name<input name="name" value="${esc(per.name)}" placeholder="What everyone calls them"></label></div>
     <label>Full Name (as on Passport)<input name="fullName" value="${esc(per.fullName || "")}"></label>
@@ -4373,7 +4379,7 @@ function ratingBadge(id) {
   return ` <span class="rbadge" title="${r.length} rating${r.length > 1 ? "s" : ""} in the journal">★ ${avg.toFixed(1).replace(/\.0$/, "")}<small>(${r.length})</small></span>`;
 }
 const canChange = (j) => isEditor() || (j.by === "family" && j.device === DEVICE);
-const when = (s) => { if (!s) return ""; const d = new Date(s); return d.toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }); };
+const when = (s) => { if (!s) return ""; const d = new Date(s); return d.toLocaleString(LOC, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }); };
 function avatar(j) {
   if (j.authorCode && ALL_CODES().includes(j.authorCode)) return avHtml(j.authorCode, "jav");
   const c = j.authorCode && pcolor(j.authorCode);
@@ -4509,6 +4515,17 @@ const FIELDS = {
   car: [["company", "Company"], ["vehicle", "Vehicle"], ["pickup", "Pick-Up Location"], ["dropoff", "Drop-Off Location"], ["pickupTime", "Pick-Up Time"], ["dropoffTime", "Drop-Off Time"]],
 };
 const PRIV_KEYS = ["confirmation", "tickets", "seats", "cost", "paidWith", "dueAtHotel", "cancel", "phone", "notes"];
+// Language on this phone (Spanish for the family). Saved on the phone only; the app reloads in the new language.
+const LANG_SEG = () => `<div class="langseg" data-noi18n role="group" aria-label="Idioma · Language"><button type="button" class="${ES_ON ? "on" : ""}" data-setlang="es">Español</button><button type="button" class="${ES_ON ? "" : "on"}" data-setlang="en">English</button></div>`;
+function langPicker() {
+  const m = document.createElement("div"); m.className = "modal";
+  m.innerHTML = `<div class="sheet langsheet" data-noi18n><h3>Idioma · Language</h3><p class="muted small">Solo en este teléfono · Only on this phone</p>${LANG_SEG()}
+    <div class="row end"><button type="button" class="btn" data-cancel>${ES_ON ? "Cerrar" : "Close"}</button></div></div>`;
+  document.body.appendChild(m);
+  m.querySelector("[data-cancel]").onclick = () => m.remove(); m.onclick = (e) => { if (e.target === m) m.remove(); };
+}
+document.addEventListener("click", (e) => { const b = e.target.closest?.("[data-setlang]"); if (b && b.dataset.setlang !== LANG) setLang(b.dataset.setlang); });
+
 function modal(html, onSubmit, onDelete) {
   const m = document.createElement("div"); m.className = "modal";
   m.innerHTML = `<form class="sheet">${html}<div class="row end">
@@ -4809,6 +4826,7 @@ function entryForm(e) {
 // ---------------------------------------------------------------- menu actions
 const actions = {
   signout: () => data.signOut(),
+  lang: () => langPicker(),
   newtrip: () => tripForm(null),
   settings: () => tripForm(store.trips.find((t) => t.id === ui.tripId) || { id: ui.tripId, ...store.trip }),
   add: (b) => addSheet(b),
@@ -4877,7 +4895,20 @@ parseRoute();
 if (!ui.tripId && /^#\d{4}-\d{2}-\d{2}$/.test(location.hash)) routeTo("usmx-2026", location.hash.slice(1), true); // old links
 const PLANNED_IDS = ["e007","e008","e009","e010","e011","e012","e013","e014","e015","e016","e017","e020"]; // Tulum day plans + Ruta del Vino: not booked yet
 let migrating = false;
+// Spanish copies of the notes: an editor's phone fills in any that are missing or out of date (a few seconds after the trip loads or changes)
+let esBusy = false, esTimer = 0; const esTried = new Set();
+function fillSpanishNotes() {
+  if (!isEditor() || !store.trip || esBusy) return;
+  const todo = [...store.items.map((x) => ["item", x]), ...store.entries.map((x) => ["entry", x])]
+    .filter(([, x]) => (x.note || "").trim() && x.noteEsOf !== x.note && !esTried.has(x.id + "|" + x.note)).slice(0, 25);
+  if (!todo.length) return;
+  esBusy = true; todo.forEach(([, x]) => esTried.add(x.id + "|" + x.note));
+  data.translateNotesAI(todo.map(([, x]) => x.note))
+    .then((es) => Promise.all(todo.map(([k, x], j) => (es[j] || "").trim() ? data.saveNoteEs(k, x.id, es[j].trim(), x.note) : null)))
+    .catch((x) => console.warn("Spanish notes", x)).finally(() => { esBusy = false; });
+}
 data.onChange(() => {
+  clearTimeout(esTimer); esTimer = setTimeout(fillSpanishNotes, 4000);
   if (isEditor() && store.tripId === "usmx-2026" && store.trip && (store.trip.schema || 1) < 2 && store.entries.length && !migrating) {
     migrating = true;
     data.migrateConfirmed((e) => e.kind === "comment" || (e.status !== "recommended" && !PLANNED_IDS.includes(e.id)))
@@ -4886,5 +4917,6 @@ data.onChange(() => {
   if (!document.querySelector(".modal")) render();
 });
 render();
+startI18n();
 data.init(() => render()).catch((e) => { root.innerHTML = `<div class="login"><img class="logo-lg" src="icons/logo.svg" alt="Travel Planner logo"><h1 class="title-red">Travel Planner</h1><p class="err">Couldn't start: ${esc(e.message)}. Check your connection and reload.</p></div>`; });
 if ("serviceWorker" in navigator && !data.DEMO) navigator.serviceWorker.register("./sw.js").catch(() => {});

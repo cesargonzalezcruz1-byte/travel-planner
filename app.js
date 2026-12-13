@@ -28,9 +28,12 @@ const longDate = (s) => { const d = D(s); return `${d.getDate()} ${MON[d.getMont
 const maps = (q) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
 const isEditor = () => store.role === "editor";
 const noteOf = (x) => (ES_ON && x.noteEs && x.noteEsOf === x.note ? x.noteEs : x.note);   // the family note, in Spanish on a Spanish phone when there's a copy
-const PEOPLE = () => (store.trip?.travellers || []).map((t) => t.code);
-const ALL_CODES = () => (store.trip?.travellers || []).concat(store.trip?.extended || []).map((t) => t.code).filter(Boolean);
-const NAME = (code) => (store.trip?.travellers || []).concat(store.trip?.extended || []).find((t) => t.code === code)?.name || code;
+// the trip whose people are shown: the open trip, or the one in Trip Setup when it's opened from the trips list
+let setupTrip = null;
+const TRIP = () => store.trip || setupTrip;
+const PEOPLE = () => (TRIP()?.travellers || []).map((t) => t.code);
+const ALL_CODES = () => (TRIP()?.travellers || []).concat(TRIP()?.extended || []).map((t) => t.code).filter(Boolean);
+const NAME = (code) => (TRIP()?.travellers || []).concat(TRIP()?.extended || []).find((t) => t.code === code)?.name || code;
 
 let ui = { person: localStorage.getItem("tp.person") || "", day: null, tripId: null, swap: {}, view: "overview" };
 try { const v = localStorage.getItem("tp.view"); ui.view = ["now", "overview", "timeline", "journey", "budget", "journal", "more"].includes(v) ? v : "now"; } catch (e) { ui.view = "now"; }
@@ -782,7 +785,7 @@ async function travelReel(tid = ui.tripId) {
 
 // ---------------------------------------------------------------- trip setup window
 function tripForm(t) {
-  const isNew = !t; t = t || { title: "", start: "", end: "", travellers: [], extended: [] };
+  const isNew = !t; t = t || { title: "", start: "", end: "", travellers: [], extended: [] }; setupTrip = isNew ? null : t;
   const used = (t.travellers || []).map((x) => upc(x.color)).filter(Boolean);
   const nextColor = () => { const all = [...document.querySelectorAll('.prow[data-kind="t"]')].map((r) => r.dataset.color); return TDEFAULT.find((h) => !all.includes(h) && !used.includes(h)) || TDEFAULT[all.length % TDEFAULT.length]; };
   // every person on a trip has a profile; the row shows it (details and colour are changed in the profile)
@@ -937,7 +940,7 @@ const I = {
   drop: SV('<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5S5 13 5 15a7 7 0 0 0 7 7z"/>'),
   scan: SV('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 12h8"/>'),
 };
-const APP_VERSION = "v2.88";   // shown in the ⋯ menu - matches the service worker cache name
+const APP_VERSION = "v2.89";   // shown in the ⋯ menu - matches the service worker cache name
 const mi = (act, icon, label) => `<button data-act="${act}"><i class="ic16">${icon}</i><span>${label}</span></button>`;   // menu item
 const ICON = {
   map: SV('<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/>'),
@@ -988,9 +991,9 @@ const THEMES = [["ink", "Ink & Violet", ["#16141F", "#2F6FED", "#E0457B", "#0E8A
   ["lavender", "Lavender & Pink", ["#4B2A8C", "#3D6BE0", "#C2367A", "#0E8A84", "#7C4DDB"]],
   ["midnight", "Midnight (dark)", ["#000000", "#6E9BFF", "#A47BFF", "#4FD1C5", "#FF5FA2"]]];
 function pcolor(code) {
-  const tr = store.trip?.travellers || []; const k = tr.findIndex((t) => t.code === code);
+  const tr = TRIP()?.travellers || []; const k = tr.findIndex((t) => t.code === code);
   const per = k >= 0 && tr[k].pid && store.people.find((x) => x.id === tr[k].pid);   // the traveller's profile colour wins (editors)
-  if (k < 0) { const ex = store.trip?.extended || [], j = ex.findIndex((t) => t.code === code);   // others joining: their profile colour, or a muted tone
+  if (k < 0) { const ex = TRIP()?.extended || [], j = ex.findIndex((t) => t.code === code);   // others joining: their profile colour, or a muted tone
     const pe = j >= 0 && (store.people.find((x) => x.id === ex[j].pid) || null);
     if (j >= 0) return (pe && upc(pe.color)) || EXTRA_C[j % EXTRA_C.length]; }
   return (per && upc(per.color)) || (k >= 0 && upc(tr[k].color)) || TDEFAULT[Math.max(0, k) % TDEFAULT.length];
@@ -1096,7 +1099,7 @@ function tabsHtml() {
 }
 
 // ---- avatars: a photo or a picture chosen in the Traveller Profile, framed in the person's colour (initials when none is set)
-const allPeople = () => (store.trip?.travellers || []).concat(store.trip?.extended || []);
+const allPeople = () => (TRIP()?.travellers || []).concat(TRIP()?.extended || []);
 // Photos/avatars or plain initials in the traveller circles: one choice for the whole app, set by an editor in Traveller Profiles.
 // It is kept on the trips (like the photos themselves) so the family login follows it too.
 const avPhotos = () => ((store.trip && store.trip.avStyle) || (store.trips || []).find((t) => t.avStyle)?.avStyle || "photo") !== "initials";

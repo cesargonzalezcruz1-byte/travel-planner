@@ -937,7 +937,7 @@ const I = {
   drop: SV('<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5S5 13 5 15a7 7 0 0 0 7 7z"/>'),
   scan: SV('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 12h8"/>'),
 };
-const APP_VERSION = "v2.87";   // shown in the ⋯ menu - matches the service worker cache name
+const APP_VERSION = "v2.88";   // shown in the ⋯ menu - matches the service worker cache name
 const mi = (act, icon, label) => `<button data-act="${act}"><i class="ic16">${icon}</i><span>${label}</span></button>`;   // menu item
 const ICON = {
   map: SV('<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/>'),
@@ -3283,11 +3283,18 @@ function peopleList() {
     ${store.peopleError ? `<p class="jwarn small">${esc(store.peopleError)}</p>` : ""}
     <p class="muted small">Everyone you add to a trip gets a profile, so next time you can pick them in Trip Setup. A profile keeps the person's colour on every trip, their documents and private details.</p>
     <div class="avstyle"><span><b>Show Travellers As</b><small class="muted">Applies everywhere in the app, for everyone</small></span><div class="seg-mini">${[["photo", "Photos"], ["initials", "Initials"]].map(([k, l]) => `<button type="button" data-avstyle="${k}" class="${(k === "photo") === avPhotos() ? "on" : ""}">${l}</button>`).join("")}</div></div>
+    ${(() => { const behind = avPhotos() ? avatarsBehind() : []; const withPic = ppl.filter((x) => x.avatar).length;
+      return withPic ? `<div class="avfam"><span><b>Photos for the Family Login</b><small class="muted">${behind.length ? `${behind.length} of ${(store.trips || []).length} trip${(store.trips || []).length === 1 ? "" : "s"} still need${behind.length === 1 ? "s" : ""} the latest photos` : "Up to date on every trip"}</small></span>${behind.length ? `<button type="button" class="btn small" data-avsync>Update Now</button>` : `<span class="avok">✓</span>`}</div>` : ""; })()}
     <div class="plist">${ppl.map((x) => { const st = personStatus(x);
       return `<button type="button" class="prow2" data-openp="${esc(x.id)}" style="--pc:${upc(x.color) || "var(--muted)"}"><span class="av${x.avatar && avPhotos() ? " has" : ""}" style="--pc:${upc(x.color) || "#5D6573"}">${avInner(avPhotos() ? x.avatar || "" : "", (x.name || x.code || "?").slice(0, 1).toUpperCase(), upc(x.color) || "#5D6573")}</span><span class="pn">${esc(x.name || "")}<small>${(x.docs || []).length ? (x.docs || []).map((d) => docName(d.type)).join(", ") : "No documents yet"}</small></span>${st.level !== "ok" ? `<span class="dstat ${st.level}" title="${esc(st.text)}">!</span>` : ""}</button>`; }).join("") || `<p class="muted">Nobody saved yet - people are saved when you save a Trip Setup.</p>`}</div>
     <button type="button" class="btn small" data-newp>+ Add Traveller Profile</button>`);
   const m = [...document.querySelectorAll(".modal")].pop();
   m.querySelector("[data-newp]").onclick = () => { m.remove(); personForm(null); };
+  const avs = m.querySelector("[data-avsync]");
+  if (avs) avs.onclick = async () => { avs.disabled = true; avs.textContent = "Updating…";
+    const r = await syncAllAvatars(true);
+    if (r.failed.length) { avs.disabled = false; avs.textContent = "Try Again"; alert("Couldn't copy the photos to:\n\n" + r.failed.join("\n")); }
+    else { toast(`Photos copied to ${r.saved} trip${r.saved === 1 ? "" : "s"}`); m.remove(); peopleList(); } };
   m.querySelectorAll("[data-avstyle]").forEach((b) => (b.onclick = async () => {
     const v = b.dataset.avstyle; if ((v === "photo") === avPhotos()) return;
     m.querySelectorAll("[data-avstyle]").forEach((x) => (x.disabled = true));
@@ -4910,20 +4917,34 @@ function fillSpanishNotes() {
 // Traveller photos for the family login: the family can't read the saved profiles, so each trip keeps a copy of the photos.
 // An editor's phone checks every trip and copies any photo that's missing or out of date (profiles made before the copy existed,
 // or travellers added to a trip after their photo was set).
-let avBusy = false; const avTried = new Set();
-function syncAllAvatars() {
-  if (!isEditor() || !store.people.length || !(store.trips || []).length || avBusy) return;
-  avBusy = true;
-  (async () => {
-    for (const t of store.trips) {
-      let changed = false;
-      const fix = (list) => (list || []).map((x) => { const per = personFor(x); if (!per) return x; const a = per.avatar || null;
-        return (x.avatar || null) !== a || (x.pid || "") !== per.id ? (changed = true, { ...x, avatar: a, pid: per.id }) : x; });
-      const travellers = fix(t.travellers), extended = fix(t.extended);
+let avBusy = null, avWarned = false; const avTried = new Set();
+// what each trip's copy would need: [{ t, travellers, extended }] for the trips that are behind
+function avatarsBehind() {
+  const out = [];
+  for (const t of store.trips || []) {
+    let changed = false;
+    const fix = (list) => (list || []).map((x) => { const per = personFor(x); if (!per) return x; const a = per.avatar || null;
+      return (x.avatar || null) !== a || (x.pid || "") !== per.id ? (changed = true, { ...x, avatar: a, pid: per.id }) : x; });
+    const travellers = fix(t.travellers), extended = fix(t.extended);
+    if (changed) out.push({ t, travellers, extended });
+  }
+  return out;
+}
+function syncAllAvatars(force = false) {
+  if (!isEditor() || !store.people.length || !(store.trips || []).length) return Promise.resolve({ saved: 0, failed: [] });
+  if (avBusy) return avBusy;
+  avBusy = (async () => {
+    const res = { saved: 0, failed: [] };
+    for (const { t, travellers, extended } of avatarsBehind()) {
       const key = t.id + "|" + [...travellers, ...extended].map((x) => (x.pid || "") + ":" + String(x.avatar || "").length).join(",");
-      if (changed && !avTried.has(key)) { avTried.add(key); await data.saveTrip({ travellers, extended }, t.id).catch((e) => console.warn("avatar sync", t.id, e)); }
+      if (!force && avTried.has(key)) continue; avTried.add(key);
+      try { await data.saveTrip({ travellers, extended }, t.id); res.saved++; }
+      catch (e) { console.warn("avatar sync", t.id, e); res.failed.push(`${t.title || t.id}: ${e.code || ""} ${e.message || e}`.trim()); }
     }
-  })().finally(() => { avBusy = false; });
+    if (res.failed.length && !force && !avWarned) { avWarned = true; toast("Couldn't copy the traveller photos for the family - see Traveller Profiles"); }
+    return res;
+  })().finally(() => { avBusy = null; });
+  return avBusy;
 }
 data.onChange(() => {
   clearTimeout(esTimer); esTimer = setTimeout(() => { fillSpanishNotes(); syncAllAvatars(); }, 4000);

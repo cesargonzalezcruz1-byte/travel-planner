@@ -1482,3 +1482,7 @@ html.who-hide body.has-tabs #app:has(.whokey){padding-bottom:calc(84px + 20px + 
 .langseg button.on{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .login .langseg{margin:4px auto 10px} .sheet .fld .langseg{margin:0;max-width:none}
 .langsheet{display:grid;gap:12px}
+
+/* v2.88: Traveller Profiles - are the family's copies of the photos up to date? */
+.avfam{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px dashed var(--line2);border-radius:12px;margin:8px 0}
+.avfam span{display:grid;gap:2px} .avfam .avok{color:var(--car);font-weight:800;font-size:18px}

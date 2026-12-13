@@ -937,7 +937,7 @@ const I = {
   drop: SV('<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5S5 13 5 15a7 7 0 0 0 7 7z"/>'),
   scan: SV('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 12h8"/>'),
 };
-const APP_VERSION = "v2.86";   // shown in the ⋯ menu - matches the service worker cache name
+const APP_VERSION = "v2.87";   // shown in the ⋯ menu - matches the service worker cache name
 const mi = (act, icon, label) => `<button data-act="${act}"><i class="ic16">${icon}</i><span>${label}</span></button>`;   // menu item
 const ICON = {
   map: SV('<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/>'),
@@ -4907,8 +4907,26 @@ function fillSpanishNotes() {
     .then((es) => Promise.all(todo.map(([k, x], j) => (es[j] || "").trim() ? data.saveNoteEs(k, x.id, es[j].trim(), x.note) : null)))
     .catch((x) => console.warn("Spanish notes", x)).finally(() => { esBusy = false; });
 }
+// Traveller photos for the family login: the family can't read the saved profiles, so each trip keeps a copy of the photos.
+// An editor's phone checks every trip and copies any photo that's missing or out of date (profiles made before the copy existed,
+// or travellers added to a trip after their photo was set).
+let avBusy = false; const avTried = new Set();
+function syncAllAvatars() {
+  if (!isEditor() || !store.people.length || !(store.trips || []).length || avBusy) return;
+  avBusy = true;
+  (async () => {
+    for (const t of store.trips) {
+      let changed = false;
+      const fix = (list) => (list || []).map((x) => { const per = personFor(x); if (!per) return x; const a = per.avatar || null;
+        return (x.avatar || null) !== a || (x.pid || "") !== per.id ? (changed = true, { ...x, avatar: a, pid: per.id }) : x; });
+      const travellers = fix(t.travellers), extended = fix(t.extended);
+      const key = t.id + "|" + [...travellers, ...extended].map((x) => (x.pid || "") + ":" + String(x.avatar || "").length).join(",");
+      if (changed && !avTried.has(key)) { avTried.add(key); await data.saveTrip({ travellers, extended }, t.id).catch((e) => console.warn("avatar sync", t.id, e)); }
+    }
+  })().finally(() => { avBusy = false; });
+}
 data.onChange(() => {
-  clearTimeout(esTimer); esTimer = setTimeout(fillSpanishNotes, 4000);
+  clearTimeout(esTimer); esTimer = setTimeout(() => { fillSpanishNotes(); syncAllAvatars(); }, 4000);
   if (isEditor() && store.tripId === "usmx-2026" && store.trip && (store.trip.schema || 1) < 2 && store.entries.length && !migrating) {
     migrating = true;
     data.migrateConfirmed((e) => e.kind === "comment" || (e.status !== "recommended" && !PLANNED_IDS.includes(e.id)))
